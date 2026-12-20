@@ -1,3 +1,4 @@
+LIVE = os.getenv("TRADING_MODE", "paper").lower() == "live"
 #!/usr/bin/env python3
 """Solana Meme Coin Trading Bot — Paper Mode"""
 import sys, subprocess, os
