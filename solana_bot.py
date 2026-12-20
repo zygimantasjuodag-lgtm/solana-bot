@@ -1,7 +1,10 @@
 #!/usr/bin/env python3
 """
-Solana Meme Bot — Live + Paper
-Autonomous buying/selling based on profit and risk.
+Solana Meme Bot — High Activity Edition
+- Multi-source DexScreener scanner (tracks 100+ tokens)
+- Batched price updates (fast polling, low rate-limit usage)
+- Faster partial take-profits, trailing stops, momentum & rug exits
+- Live + Paper mode, SOL + USD dashboard, simple online learning
 """
 import sys, os, json, time, uuid, base64, random, asyncio
 import threading, webbrowser, subprocess, urllib.request
@@ -41,39 +44,43 @@ RPC_URL = os.getenv("SOLANA_RPC_URL", "").strip()
 PRIVATE_KEY = os.getenv("TRADING_WALLET_PRIVATE_KEY", "").strip()
 
 INITIAL_BALANCE_SOL = float(os.getenv("INITIAL_BALANCE_SOL", "10.0"))
-RISK_PER_TRADE_PCT = float(os.getenv("RISK_PER_TRADE_PCT", "5.0"))
-MAX_DAILY_LOSS_PCT = float(os.getenv("MAX_DAILY_LOSS_PCT", "3.0"))
-MAX_PORTFOLIO_EXPOSURE_PCT = float(os.getenv("MAX_PORTFOLIO_EXPOSURE_PCT", "25.0"))
-MAX_POSITIONS = int(os.getenv("MAX_POSITIONS", "3"))
-MIN_SCORE = float(os.getenv("MIN_SCORE", "55.0"))
+RISK_PER_TRADE_PCT = float(os.getenv("RISK_PER_TRADE_PCT", "4.0"))
+MAX_DAILY_LOSS_PCT = float(os.getenv("MAX_DAILY_LOSS_PCT", "10.0"))
+MAX_PORTFOLIO_EXPOSURE_PCT = float(os.getenv("MAX_PORTFOLIO_EXPOSURE_PCT", "30.0"))
+MAX_POSITIONS = int(os.getenv("MAX_POSITIONS", "6"))
+MIN_SCORE = float(os.getenv("MIN_SCORE", "30.0"))
 
-# Profit / risk exits
-STOP_LOSS_PCT = float(os.getenv("STOP_LOSS_PCT", "20.0"))
+# Faster / more selling
+STOP_LOSS_PCT = float(os.getenv("STOP_LOSS_PCT", "15.0"))
 TAKE_PROFIT_PCT = float(os.getenv("TAKE_PROFIT_PCT", "40.0"))
-TRAILING_STOP_PCT = float(os.getenv("TRAILING_STOP_PCT", "12.0"))
-TRAILING_STOP_TIGHT_PCT = float(os.getenv("TRAILING_STOP_TIGHT_PCT", "8.0"))
-TRAILING_STOP_TIGHT2_PCT = float(os.getenv("TRAILING_STOP_TIGHT2_PCT", "5.0"))
-PARTIAL_TP1_PCT = float(os.getenv("PARTIAL_TP1_PCT", "20.0"))
-PARTIAL_TP1_SELL_FRAC = float(os.getenv("PARTIAL_TP1_SELL_FRAC", "40.0"))
-PARTIAL_TP2_PCT = float(os.getenv("PARTIAL_TP2_PCT", "35.0"))
-PARTIAL_TP2_SELL_FRAC = float(os.getenv("PARTIAL_TP2_SELL_FRAC", "50.0"))
-STAGNATION_SECONDS = float(os.getenv("STAGNATION_SECONDS", "45"))
-STAGNATION_MIN_PNL_PCT = float(os.getenv("STAGNATION_MIN_PNL_PCT", "3"))
-RUG_LIQ_DROP_PCT = float(os.getenv("RUG_LIQ_DROP_PCT", "35"))
-RISK_MOMENTUM_EXIT_BSR = float(os.getenv("RISK_MOMENTUM_EXIT_BSR", "0.65"))
+TRAILING_STOP_PCT = float(os.getenv("TRAILING_STOP_PCT", "6.0"))
+TRAILING_STOP_TIGHT_PCT = float(os.getenv("TRAILING_STOP_TIGHT_PCT", "4.0"))
+TRAILING_STOP_TIGHT2_PCT = float(os.getenv("TRAILING_STOP_TIGHT2_PCT", "2.5"))
+PARTIAL_TP1_PCT = float(os.getenv("PARTIAL_TP1_PCT", "8.0"))
+PARTIAL_TP1_SELL_FRAC = float(os.getenv("PARTIAL_TP1_SELL_FRAC", "35.0"))
+PARTIAL_TP2_PCT = float(os.getenv("PARTIAL_TP2_PCT", "16.0"))
+PARTIAL_TP2_SELL_FRAC = float(os.getenv("PARTIAL_TP2_SELL_FRAC", "40.0"))
+PARTIAL_TP3_PCT = float(os.getenv("PARTIAL_TP3_PCT", "25.0"))
+PARTIAL_TP3_SELL_FRAC = float(os.getenv("PARTIAL_TP3_SELL_FRAC", "50.0"))
+STAGNATION_SECONDS = float(os.getenv("STAGNATION_SECONDS", "15.0"))
+STAGNATION_MIN_PNL_PCT = float(os.getenv("STAGNATION_MIN_PNL_PCT", "2.0"))
+RUG_LIQ_DROP_PCT = float(os.getenv("RUG_LIQ_DROP_PCT", "25.0"))
+RISK_MOMENTUM_EXIT_BSR = float(os.getenv("RISK_MOMENTUM_EXIT_BSR", "0.8"))
 
-# Market cap entry / target
-BUY_MCAP_MIN_USD = float(os.getenv("BUY_MCAP_MIN_USD", "2500"))
-BUY_MCAP_MAX_USD = float(os.getenv("BUY_MCAP_MAX_USD", "4500"))
+# Wider buy filters so it trades more
+BUY_MCAP_MIN_USD = float(os.getenv("BUY_MCAP_MIN_USD", "1200"))
+BUY_MCAP_MAX_USD = float(os.getenv("BUY_MCAP_MAX_USD", "25000"))
 SELL_MCAP_USD = float(os.getenv("SELL_MCAP_USD", "6000"))
+MIN_LIQUIDITY_SOL = float(os.getenv("MIN_LIQUIDITY_SOL", "0.5"))
+MIN_VOL_M5_USD = float(os.getenv("MIN_VOL_M5_USD", "20"))
+MIN_BUYS_M5 = int(os.getenv("MIN_BUYS_M5", "2"))
+MIN_AGE_SECONDS = float(os.getenv("MIN_AGE_SECONDS", "3"))
 
-# Speed
+# Speed / volume
 LIVE_SCAN_INTERVAL = float(os.getenv("LIVE_SCAN_INTERVAL", "1.0"))
 LIVE_POLL_INTERVAL = float(os.getenv("LIVE_POLL_INTERVAL", "1.0"))
-MAX_BUYS_PER_TICK = int(os.getenv("MAX_BUYS_PER_TICK", "3"))
+MAX_BUYS_PER_TICK = int(os.getenv("MAX_BUYS_PER_TICK", "4"))
 SLIPPAGE_BPS = int(os.getenv("SLIPPAGE_BPS", "1000"))
-
-# Learning
 LEARNING_ENABLED = os.getenv("LEARNING_ENABLED", "true").lower().strip() == "true"
 
 DEFAULT_SOL_USD = 150.0
@@ -89,7 +96,7 @@ class Score:
     components: dict
     veto: str | None = None
 
-# ================= PAPER SIMULATOR =================
+# ================= PAPER MODE =================
 BASE58 = "123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz"
 def _rand_mint(): return "".join(random.choices(BASE58, k=44))
 
@@ -154,10 +161,7 @@ class MarketSimulator:
         else: buy_prob = 0.4 if token.age < 90 else 0.15
         is_buy = random.random() < buy_prob
         size = random.uniform(0.05, 2.0)
-        if token.holders and random.random() < 0.4:
-            trader = random.choice(list(token.holders))
-        else:
-            trader = _rand_mint()
+        trader = random.choice(list(token.holders)) if (token.holders and random.random() < 0.4) else _rand_mint()
         token.holders.add(trader); token.trade_count += 1
         if is_buy: token.buy_volume += size; token.liquidity_sol += size * 0.3
         else: token.sell_volume += size; token.liquidity_sol = max(0.5, token.liquidity_sol - size * 0.3)
@@ -212,7 +216,7 @@ class PaperExecutor:
             reason = None
             if price <= pos.stop_loss_price: reason = "stop_loss"
             elif price >= pos.take_profit_price: reason = "take_profit"
-            elif pos.highest_price > pos.entry_price * 1.15 and price <= pos.highest_price * (1 - pos.trailing_stop_pct):
+            elif pos.highest_price > pos.entry_price * 1.05 and price <= pos.highest_price * (1 - pos.trailing_stop_pct):
                 reason = "trailing_stop"
             if reason: closed.append(self._close(mint, price, reason))
         return closed
@@ -276,8 +280,7 @@ class SolanaRPC:
                 res = await self.call("getTokenAccountsByOwner",
                     [owner, {"programId": program_id}, {"encoding": "jsonParsed"}])
                 results.extend(res.get("value", []))
-            except Exception:
-                continue
+            except Exception: continue
         return results
 
     async def send_raw_tx(self, signed_tx_bytes):
@@ -340,40 +343,72 @@ class DexScreener:
     def __init__(self):
         self.client = httpx.AsyncClient(timeout=15.0)
 
-    async def search_pairs(self, query="pumpswap"):
-        r = await self.client.get("https://api.dexscreener.com/latest/dex/search",
-            params={"q": query})
-        if r.status_code != 200: return []
-        return r.json().get("pairs", []) or []
-
-    async def token_market_info(self, mint):
-        r = await self.client.get(f"https://api.dexscreener.com/latest/dex/tokens/{mint}")
-        empty = {"price_usd": 0.0, "mcap_usd": 0.0, "liquidity_usd": 0.0,
-                 "vol_m5": 0.0, "buys_m5": 0, "sells_m5": 0, "change_m5": 0.0}
-        if r.status_code != 200: return empty
-        pairs = [p for p in r.json().get("pairs", []) if p.get("chainId") == "solana"]
-        if not pairs: return empty
-        pairs.sort(key=lambda p: (p.get("liquidity") or {}).get("usd", 0) or 0, reverse=True)
-        best = pairs[0]
+    async def search_pairs(self, query):
         try:
-            price = float(best.get("priceUsd") or 0)
-            mcap = float(best.get("marketCap") or best.get("fdv") or 0)
-            liq = float((best.get("liquidity") or {}).get("usd") or 0)
-            vol5 = float((best.get("volume") or {}).get("m5") or 0)
-            tx5 = (best.get("txns") or {}).get("m5") or {}
+            r = await self.client.get("https://api.dexscreener.com/latest/dex/search",
+                params={"q": query})
+            if r.status_code != 200: return []
+            return r.json().get("pairs", []) or []
+        except Exception:
+            return []
+
+    async def latest_profiles(self):
+        try:
+            r = await self.client.get("https://api.dexscreener.com/token-profiles/latest/v1")
+            if r.status_code != 200: return []
+            return [x for x in r.json() if x.get("chainId") == "solana"]
+        except Exception:
+            return []
+
+    async def latest_boosts(self):
+        try:
+            r = await self.client.get("https://api.dexscreener.com/token-boosts/latest/v1")
+            if r.status_code != 200: return []
+            return [x for x in r.json() if x.get("chainId") == "solana"]
+        except Exception:
+            return []
+
+    async def batch_token_pairs(self, mints):
+        """Fetch pair info for up to 30 mints in one request."""
+        results = {}
+        mints = [m for m in mints if m]
+        for i in range(0, len(mints), 30):
+            chunk = mints[i:i+30]
+            try:
+                r = await self.client.get(
+                    f"https://api.dexscreener.com/latest/dex/tokens/{','.join(chunk)}")
+                if r.status_code != 200: continue
+                for p in r.json().get("pairs", []) or []:
+                    if p.get("chainId") != "solana": continue
+                    mint = (p.get("baseToken") or {}).get("address")
+                    if not mint: continue
+                    prev = results.get(mint)
+                    liq = float((p.get("liquidity") or {}).get("usd") or 0)
+                    if prev is None or liq > float((prev.get("liquidity") or {}).get("usd") or 0):
+                        results[mint] = p
+            except Exception:
+                continue
+        return results
+
+    def parse_pair(self, pair):
+        try:
+            price = float(pair.get("priceUsd") or 0)
+            mcap = float(pair.get("marketCap") or pair.get("fdv") or 0)
+            liq = float((pair.get("liquidity") or {}).get("usd") or 0)
+            vol5 = float((pair.get("volume") or {}).get("m5") or 0)
+            tx5 = (pair.get("txns") or {}).get("m5") or {}
             buys = int(tx5.get("buys") or 0)
             sells = int(tx5.get("sells") or 0)
-            chg5 = float((best.get("priceChange") or {}).get("m5") or 0)
+            chg5 = float((pair.get("priceChange") or {}).get("m5") or 0)
         except Exception:
-            return empty
+            return {"price_usd": 0.0, "mcap_usd": 0.0, "liquidity_usd": 0.0,
+                    "vol_m5": 0.0, "buys_m5": 0, "sells_m5": 0, "change_m5": 0.0}
         return {"price_usd": price, "mcap_usd": mcap, "liquidity_usd": liq,
                 "vol_m5": vol5, "buys_m5": buys, "sells_m5": sells, "change_m5": chg5}
 
 def _get_mcap(pair):
-    try:
-        return float(pair.get("marketCap") or pair.get("fdv") or 0)
-    except Exception:
-        return 0.0
+    try: return float(pair.get("marketCap") or pair.get("fdv") or 0)
+    except Exception: return 0.0
 
 def score_real_pair(pair, sol_price_usd, weights=None):
     created_ms = pair.get("pairCreatedAt")
@@ -390,10 +425,10 @@ def score_real_pair(pair, sol_price_usd, weights=None):
     if mcap <= 0: return Score(0, {}, "no_market_cap")
     if mcap < BUY_MCAP_MIN_USD: return Score(0, {}, "mcap_too_low")
     if mcap > BUY_MCAP_MAX_USD: return Score(0, {}, "mcap_too_high")
-    if age < 10: return Score(0, {}, "too_new")
-    if liq_sol < 1.0: return Score(0, {}, "low_liquidity")
-    if vol_m5 < 50: return Score(0, {}, "low_volume")
-    if buys < 3: return Score(0, {}, "few_buys")
+    if age < MIN_AGE_SECONDS: return Score(0, {}, "too_new")
+    if liq_sol < MIN_LIQUIDITY_SOL: return Score(0, {}, "low_liquidity")
+    if vol_m5 < MIN_VOL_M5_USD: return Score(0, {}, "low_volume")
+    if buys < MIN_BUYS_M5: return Score(0, {}, "few_buys")
 
     m = 0
     bsr = buys / max(sells, 1)
@@ -417,7 +452,7 @@ def score_real_pair(pair, sol_price_usd, weights=None):
     else: l = 4
 
     h = min(20.0, buys * 0.8)
-    e = min(25.0, (vol_m5 / max(sol_price_usd, 1)) * 2) if (age < 3600 and vol_m5 > 200) else 0
+    e = min(25.0, (vol_m5 / max(sol_price_usd, 1)) * 2) if (age < 3600 and vol_m5 > 100) else 0
     mcap_score = max(0.0, (BUY_MCAP_MAX_USD - mcap) / max(BUY_MCAP_MAX_USD - BUY_MCAP_MIN_USD, 1) * 10.0)
 
     comps = {"momentum": m, "liquidity": l, "holders": h, "early": e, "mcap": mcap_score}
@@ -443,6 +478,8 @@ class Bot:
         self.feature_stats = {}
         self._load_learning()
 
+        self.tracked_mints = {}
+
         if LIVE:
             self._init_live()
         else:
@@ -454,22 +491,17 @@ class Bot:
         try:
             with open("learned_weights.json", "r") as f:
                 data = json.load(f)
-            w = data.get("weights") or {}
-            for k, v in w.items():
-                if k in self.learned_weights:
-                    self.learned_weights[k] = float(v)
-            fs = data.get("feature_stats") or {}
-            self.feature_stats = {k: list(v) for k, v in fs.items()}
-        except Exception:
-            pass
+            for k, v in (data.get("weights") or {}).items():
+                if k in self.learned_weights: self.learned_weights[k] = float(v)
+            self.feature_stats = {k: list(v) for k, v in (data.get("feature_stats") or {}).items()}
+        except Exception: pass
 
     def _save_learning(self):
         try:
             with open("learned_weights.json", "w") as f:
                 json.dump({"weights": self.learned_weights,
                            "feature_stats": self.feature_stats}, f)
-        except Exception:
-            pass
+        except Exception: pass
 
     def _init_live(self):
         if not LIVE_AUTH: raise RuntimeError("Set LIVE_TRADING_AUTHORIZED=true")
@@ -506,7 +538,7 @@ class Bot:
         if not self.running:
             self.running = True; self.paused = False; self.emergency = False
             self._live_daily_limit_logged = False
-            self.log(f"Bot STARTED ({'LIVE' if LIVE else 'PAPER'}) — autonomous mode")
+            self.log(f"Bot STARTED ({'LIVE' if LIVE else 'PAPER'}) — high activity mode")
 
     def stop(self):
         if self.running: self.running = False; self.log("Bot STOPPED")
@@ -532,13 +564,10 @@ class Bot:
         self.emergency = False; self.log("Emergency cleared")
 
     def _fetch_sol_price_sync(self):
-        endpoints = [
-            ("https://api.coinbase.com/v2/prices/SOL-USD/spot",
-             lambda d: float(d["data"]["amount"])),
-            ("https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT",
-             lambda d: float(d["price"])),
-        ]
-        for url, parse in endpoints:
+        for url, parse in (
+            ("https://api.coinbase.com/v2/prices/SOL-USD/spot", lambda d: float(d["data"]["amount"])),
+            ("https://api.binance.com/api/v3/ticker/price?symbol=SOLUSDT", lambda d: float(d["price"])),
+        ):
             try:
                 req = urllib.request.Request(url, headers={"User-Agent": "solana-bot/1.0"})
                 with urllib.request.urlopen(req, timeout=5) as r:
@@ -572,7 +601,6 @@ class Bot:
             self.log(f"LIVE init error: {e}")
 
     async def _adopt_existing_tokens(self):
-        """Recover tokens already in wallet after restart/redeploy."""
         try:
             accounts = await self.rpc.get_all_token_accounts(self.wallet_address)
         except Exception as e:
@@ -586,58 +614,50 @@ class Bot:
                 raw = int(ta.get("amount") or 0)
                 if not mint or raw <= 0 or mint == SOL_MINT: continue
                 ui = ta.get("uiAmount")
-                if ui is None:
-                    ui = raw / (10 ** int(ta.get("decimals") or 0))
+                if ui is None: ui = raw / (10 ** int(ta.get("decimals") or 0))
                 ui = float(ui or 0)
                 if mint not in totals: totals[mint] = [0, 0.0]
-                totals[mint][0] += raw
-                totals[mint][1] += ui
-            except Exception:
-                continue
+                totals[mint][0] += raw; totals[mint][1] += ui
+            except Exception: continue
+        mints = [m for m in totals if m not in self.live_positions]
+        if not mints: return
+        pairs = await self.dex.batch_token_pairs(mints)
         for mint, (raw, ui) in totals.items():
             if mint in self.live_positions: continue
-            try:
-                info = await self.dex.token_market_info(mint)
-                price_usd = info["price_usd"]
-                mcap = info["mcap_usd"]
-                if price_usd <= 0:
-                    self.log(f"Adopt skip {mint[:6]} (no price)")
-                    continue
-                price_sol = price_usd / max(self.sol_price_usd, 1)
-                est_val_sol = (ui * price_usd) / max(self.sol_price_usd, 1)
-                now = time.time()
-                self.live_positions[mint] = {
-                    "mint": mint, "symbol": mint[:4],
-                    "entry_price_sol": price_sol,
-                    "current_price_sol": price_sol,
-                    "entry_mcap_usd": mcap, "current_mcap_usd": mcap,
-                    "entry_liquidity_usd": info["liquidity_usd"],
-                    "current_liquidity_usd": info["liquidity_usd"],
-                    "size_sol": max(est_val_sol, 0.000001),
-                    "orig_size_sol": max(est_val_sol, 0.000001),
-                    "token_raw": raw,
-                    "stop_loss_sol": price_sol * (1 - STOP_LOSS_PCT / 100),
-                    "take_profit_sol": price_sol * (1 + TAKE_PROFIT_PCT / 100),
-                    "highest_price_sol": price_sol,
-                    "opened_at": datetime.now().isoformat(),
-                    "opened_ts": now,
-                    "tx_buy": None, "score": 0,
-                    "features": {},
-                    "partial1_done": False, "partial2_done": False,
-                    "realized_pnl_sol": 0.0,
-                    "adopted": True, "selling": False,
-                    "last_sell_attempt": 0,
-                }
-                self.log(f"Adopted existing token {mint[:6]} raw={raw} est={est_val_sol:.4f} SOL")
-            except Exception as e:
-                self.log(f"Adopt error {mint[:6]}: {e}")
+            pair = pairs.get(mint)
+            if not pair: continue
+            info = self.dex.parse_pair(pair)
+            price_usd = info["price_usd"]; mcap = info["mcap_usd"]
+            if price_usd <= 0: continue
+            price_sol = price_usd / max(self.sol_price_usd, 1)
+            est_val_sol = (ui * price_usd) / max(self.sol_price_usd, 1)
+            now = time.time()
+            self.live_positions[mint] = {
+                "mint": mint, "symbol": (pair.get("baseToken") or {}).get("symbol", mint[:4]),
+                "entry_price_sol": price_sol, "current_price_sol": price_sol,
+                "entry_mcap_usd": mcap, "current_mcap_usd": mcap,
+                "entry_liquidity_usd": info["liquidity_usd"],
+                "current_liquidity_usd": info["liquidity_usd"],
+                "size_sol": max(est_val_sol, 0.000001),
+                "orig_size_sol": max(est_val_sol, 0.000001),
+                "token_raw": raw,
+                "stop_loss_sol": price_sol * (1 - STOP_LOSS_PCT / 100),
+                "take_profit_sol": price_sol * (1 + TAKE_PROFIT_PCT / 100),
+                "highest_price_sol": price_sol,
+                "opened_at": datetime.now().isoformat(), "opened_ts": now,
+                "tx_buy": None, "score": 0, "features": {},
+                "partial1_done": False, "partial2_done": False, "partial3_done": False,
+                "realized_pnl_sol": 0.0, "adopted": True, "selling": False,
+                "last_sell_attempt": 0, "pnl_pct": 0.0,
+            }
+            self.log(f"Adopted existing token {mint[:6]} raw={raw} est={est_val_sol:.4f} SOL")
 
     async def run(self):
         asyncio.create_task(self.price_loop())
         if LIVE: await self._init_live_async()
         while True:
             if not self.running or self.paused or self.emergency:
-                await asyncio.sleep(0.3); continue
+                await asyncio.sleep(0.25); continue
             try:
                 if LIVE:
                     await self._tick_live()
@@ -647,7 +667,7 @@ class Bot:
                     await asyncio.sleep(0.1)
             except Exception as e:
                 self.log(f"Error: {e}")
-                await asyncio.sleep(1.0)
+                await asyncio.sleep(0.5)
 
     # ---------- PAPER ----------
     async def _tick_paper(self):
@@ -676,13 +696,12 @@ class Bot:
         if self.emergency or self.paused or not self.running: return
         if len(self.executor.positions) >= MAX_POSITIONS: return
         pnl = self.executor.balance_sol - self.executor.initial_balance
-        if pnl < 0 and (-pnl / self.executor.initial_balance * 100) >= MAX_DAILY_LOSS_PCT:
-            return
+        if pnl < 0 and (-pnl / self.executor.initial_balance * 100) >= MAX_DAILY_LOSS_PCT: return
         score = score_token({**s, "unique_buyers": len(s["unique_buyers"])})
         if score.veto or score.total < MIN_SCORE: return
         size = min(self.executor.balance_sol * (RISK_PER_TRADE_PCT / 100),
                    self.executor.balance_sol * 0.25)
-        if size < 0.005: return
+        if size < 0.003: return
         pos = self.executor.buy(s["mint"], size, price)
         if pos:
             self.buy_count += 1
@@ -691,7 +710,7 @@ class Bot:
     # ---------- LIVE ----------
     async def _tick_live(self):
         now = time.time()
-        if now - self.last_balance_fetch >= 3:
+        if now - self.last_balance_fetch >= 2:
             try:
                 self.live_balance_sol = await self.rpc.get_sol_balance(self.wallet_address)
             except Exception as e:
@@ -715,17 +734,16 @@ class Bot:
     async def _manage_positions(self):
         mints = list(self.live_positions.keys())
         if not mints: return
-        async def fetch(mint):
-            try: return mint, await self.dex.token_market_info(mint)
-            except Exception: return mint, None
-        results = await asyncio.gather(*[fetch(m) for m in mints])
+        pairs = await self.dex.batch_token_pairs(mints)
         now = time.time()
 
-        for mint, info in results:
+        for mint in mints:
             pos = self.live_positions.get(mint)
             if not pos or pos.get("selling"): continue
-            if now - pos.get("last_sell_attempt", 0) < 2.5: continue
-            if not info: continue
+            if now - pos.get("last_sell_attempt", 0) < 1.5: continue
+            pair = pairs.get(mint)
+            if not pair: continue
+            info = self.dex.parse_pair(pair)
             price_usd = info["price_usd"]
             if price_usd <= 0: continue
 
@@ -744,10 +762,9 @@ class Bot:
                        if pos["entry_price_sol"] > 0 else 0.0)
             pos["pnl_pct"] = pnl_pct
 
-            reason = None
-            sell_frac = None
+            reason = None; sell_frac = None
 
-            # 1) Rug / liquidity collapse
+            # 1) Liquidity collapse
             entry_liq = pos.get("entry_liquidity_usd", 0)
             if entry_liq > 0 and info["liquidity_usd"] > 0:
                 liq_drop = (entry_liq - info["liquidity_usd"]) / entry_liq * 100
@@ -759,15 +776,17 @@ class Bot:
                 reason = "stop_loss"
 
             # 3) MCap target
-            if not reason and mcap_usd >= SELL_MCAP_USD:
-                reason = f"mcap_target_{int(SELL_MCAP_USD)}"
+            target_mcap = SELL_MCAP_USD
+            entry_mcap = pos.get("entry_mcap_usd", 0)
+            if entry_mcap > 4500:
+                target_mcap = entry_mcap * 1.35
+            if not reason and mcap_usd >= target_mcap:
+                reason = f"mcap_target_{int(target_mcap)}"
 
-            # 4) Momentum reversal risk exit
+            # 4) Momentum reversal
             if not reason:
-                buys = info["buys_m5"]; sells = info["sells_m5"]
-                bsr = buys / max(sells, 1)
-                chg5 = info["change_m5"]
-                if (bsr < RISK_MOMENTUM_EXIT_BSR and chg5 < -5 and pnl_pct < 5) or (bsr < 0.4 and sells >= 5):
+                bsr = info["buys_m5"] / max(info["sells_m5"], 1)
+                if (bsr < RISK_MOMENTUM_EXIT_BSR and info["change_m5"] < -2 and pnl_pct < 5) or (info["sells_m5"] >= 5 and bsr < 0.5):
                     reason = "momentum_reversal"
 
             # 5) Stagnation
@@ -775,57 +794,89 @@ class Bot:
             if not reason and held >= STAGNATION_SECONDS and pnl_pct < STAGNATION_MIN_PNL_PCT:
                 reason = "stagnation"
 
-            # 6) Partial take profits
+            # 6) Quick partial take profits
             if not reason and not pos.get("partial1_done") and pnl_pct >= PARTIAL_TP1_PCT:
-                reason = f"take_profit_{int(PARTIAL_TP1_PCT)}"
-                sell_frac = PARTIAL_TP1_SELL_FRAC / 100.0
+                reason = f"tp_{int(PARTIAL_TP1_PCT)}"; sell_frac = PARTIAL_TP1_SELL_FRAC / 100.0
                 pos["partial1_done"] = True
             elif not reason and not pos.get("partial2_done") and pnl_pct >= PARTIAL_TP2_PCT:
-                reason = f"take_profit_{int(PARTIAL_TP2_PCT)}"
-                sell_frac = PARTIAL_TP2_SELL_FRAC / 100.0
+                reason = f"tp_{int(PARTIAL_TP2_PCT)}"; sell_frac = PARTIAL_TP2_SELL_FRAC / 100.0
                 pos["partial2_done"] = True
+            elif not reason and not pos.get("partial3_done") and pnl_pct >= PARTIAL_TP3_PCT:
+                reason = f"tp_{int(PARTIAL_TP3_PCT)}"; sell_frac = PARTIAL_TP3_SELL_FRAC / 100.0
+                pos["partial3_done"] = True
 
-            # 7) Dynamic trailing stop
-            if not reason and pos["highest_price_sol"] > pos["entry_price_sol"] * 1.08:
+            # 7) Tight trailing stop
+            if not reason and pos["highest_price_sol"] > pos["entry_price_sol"] * 1.03:
                 trail = TRAILING_STOP_PCT
-                if pnl_pct >= 40: trail = TRAILING_STOP_TIGHT2_PCT
-                elif pnl_pct >= 20: trail = TRAILING_STOP_TIGHT_PCT
+                if pnl_pct >= 20: trail = TRAILING_STOP_TIGHT2_PCT
+                elif pnl_pct >= 10: trail = TRAILING_STOP_TIGHT_PCT
                 trailing_price = pos["highest_price_sol"] * (1 - trail / 100)
                 if price_sol <= trailing_price:
-                    reason = f"trailing_stop_{int(trail)}pct"
+                    reason = f"trailing_{trail}pct"
 
             if reason:
                 await self._live_sell(mint, reason, fraction=sell_frac)
 
     async def _live_scan(self):
         if self.emergency or self.paused or not self.running: return
-        if time.time() < self.scan_cooldown_until:
-            return
-        pairs = []
-        try:
-            pairs = await self.dex.search_pairs("pumpswap")
-            if len(pairs) < 5: pairs.extend(await self.dex.search_pairs("pump"))
-        except Exception as e:
-            self.log(f"Scanner error: {e}"); return
+        if time.time() < self.scan_cooldown_until: return
 
-        seen = set(); cands = []
-        for p in pairs:
-            if p.get("chainId") != "solana": continue
-            base = p.get("baseToken") or {}
-            mint = base.get("address")
-            if not mint or mint in seen or mint == SOL_MINT: continue
+        pairs_by_mint = {}
+
+        queries = ["pumpswap", "pump", "solana meme", "bonk", "raydium", "meteora", "new solana"]
+        search_results = await asyncio.gather(*[self.dex.search_pairs(q) for q in queries])
+        for plist in search_results:
+            for p in plist:
+                if p.get("chainId") != "solana": continue
+                mint = (p.get("baseToken") or {}).get("address")
+                if mint and mint != SOL_MINT:
+                    prev = pairs_by_mint.get(mint)
+                    liq = float((p.get("liquidity") or {}).get("usd") or 0)
+                    if prev is None or liq > float((prev.get("liquidity") or {}).get("usd") or 0):
+                        pairs_by_mint[mint] = p
+
+        # Add latest token profiles & boosts
+        profiles, boosts = await asyncio.gather(self.dex.latest_profiles(), self.dex.latest_boosts())
+        extra_mints = []
+        for item in (profiles + boosts):
+            addr = item.get("tokenAddress")
+            if addr and addr != SOL_MINT and addr not in pairs_by_mint and addr not in self.tracked_mints:
+                extra_mints.append(addr)
+        if extra_mints:
+            extra_pairs = await self.dex.batch_token_pairs(extra_mints[:60])
+            for mint, p in extra_pairs.items():
+                pairs_by_mint[mint] = p
+
+        now_ts = time.time()
+        for mint in pairs_by_mint:
+            self.tracked_mints[mint] = now_ts
+        # Trim tracked map
+        if len(self.tracked_mints) > 1000:
+            oldest = sorted(self.tracked_mints.items(), key=lambda kv: kv[1])[:200]
+            for m, _ in oldest: self.tracked_mints.pop(m, None)
+
+        self.last_candidate_count = len(self.tracked_mints)
+
+        cands = []
+        veto_counts = {}
+        for mint, p in pairs_by_mint.items():
             if mint in self.live_positions or mint in self.pending_mints: continue
             if self.cooldown_until.get(mint, 0) > time.time(): continue
             try:
                 if float(p.get("priceUsd") or 0) <= 0: continue
             except Exception: continue
-            seen.add(mint); cands.append(p)
+            w = self.learned_weights if LEARNING_ENABLED else None
+            score = score_real_pair(p, self.sol_price_usd, w)
+            if score.veto:
+                veto_counts[score.veto] = veto_counts.get(score.veto, 0) + 1
+                continue
+            if score.total < MIN_SCORE: continue
+            cands.append((score.total, p))
 
-        self.last_candidate_count = len(seen)
-        cands.sort(key=lambda p: float((p.get("volume") or {}).get("m5") or 0), reverse=True)
+        cands.sort(key=lambda x: (x[0], float((x[1].get("volume") or {}).get("m5") or 0)), reverse=True)
 
         selected = []
-        for p in cands:
+        for sc, p in cands:
             if len(selected) >= MAX_BUYS_PER_TICK: break
             if len(self.live_positions) + len(selected) >= MAX_POSITIONS: break
             if self.emergency or self.paused or not self.running: return
@@ -836,10 +887,6 @@ class Bot:
                         self.log(f"Daily loss limit hit ({loss_pct:.1f}%)")
                         self._live_daily_limit_logged = True
                     return
-
-            w = self.learned_weights if LEARNING_ENABLED else None
-            score = score_real_pair(p, self.sol_price_usd, w)
-            if score.veto or score.total < MIN_SCORE: continue
 
             mint = p["baseToken"]["address"]
             exposure = sum(pos["size_sol"] for pos in self.live_positions.values()) + \
@@ -852,30 +899,28 @@ class Bot:
             vol_m5 = float((p.get("volume") or {}).get("m5") or 0)
 
             base_size = self.live_balance_sol * (RISK_PER_TRADE_PCT / 100.0)
-            score_factor = 1.0
-            if score.total >= 85: score_factor = 1.35
-            elif score.total >= 75: score_factor = 1.15
-            elif score.total < 60: score_factor = 0.70
-
+            score_factor = 1.35 if sc >= 80 else 1.15 if sc >= 65 else 1.0 if sc >= 50 else 0.75
             risk_factor = 1.0
-            if liq_usd < 5000: risk_factor *= 0.5
-            if vol_m5 < 200: risk_factor *= 0.6
+            if liq_usd < 4000: risk_factor *= 0.6
+            if vol_m5 < 150: risk_factor *= 0.7
 
             size = base_size * score_factor * risk_factor
             if liq_usd > 0:
-                max_by_liq = (liq_usd * 0.05) / max(self.sol_price_usd, 1)
-                size = min(size, max_by_liq)
+                size = min(size, (liq_usd * 0.05) / max(self.sol_price_usd, 1))
 
-            max_spend = max(0.0, self.live_balance_sol - 0.004)
+            max_spend = max(0.0, self.live_balance_sol - 0.003)
             size = min(size, max_spend, self.live_balance_sol * 0.25, remaining)
-            if size < 0.003:
-                self.log("Trade size below minimum (need >= 0.003 SOL)")
-                return
+            if size < 0.0035:
+                continue
 
-            selected.append({"pair": p, "mint": mint, "score": score, "size": size})
+            selected.append({"pair": p, "mint": mint, "score": Score(sc, {}), "size": size})
 
-        if not selected: return
-        self.log(f"Scan: {len(seen)} pairs, trying {len(selected)} buys")
+        if not selected:
+            top_veto = sorted(veto_counts.items(), key=lambda kv: kv[1], reverse=True)[:3]
+            self.log(f"Scan: {len(self.tracked_mints)} tracked, {len(pairs_by_mint)} pairs, 0 buys (top vetoes: {top_veto})")
+            return
+
+        self.log(f"Scan: {len(self.tracked_mints)} tracked, {len(cands)} qualified, trying {len(selected)} buys")
         for item in selected:
             if self.emergency or self.paused or not self.running: return
             self.pending_mints.add(item["mint"])
@@ -894,13 +939,12 @@ class Bot:
         liq_sol = liq_usd / max(self.sol_price_usd, 1)
         vol_m5 = float((pair.get("volume") or {}).get("m5") or 0)
         txn = (pair.get("txns") or {}).get("m5") or {}
-        buys = int(txn.get("buys") or 0)
-        sells = int(txn.get("sells") or 0)
+        buys = int(txn.get("buys") or 0); sells = int(txn.get("sells") or 0)
 
         try:
             sig, quote = await self._swap_with_lock(SOL_MINT, mint, lamports)
         except Exception as e:
-            self.cooldown_until[mint] = time.time() + 120
+            self.cooldown_until[mint] = time.time() + 90
             self.log(f"LIVE BUY FAIL {mint[:6]}: {str(e)[:140]}"); return
 
         try:
@@ -920,51 +964,39 @@ class Bot:
         now = time.time()
         pos = {
             "mint": mint, "symbol": sym,
-            "entry_price_sol": entry_price_sol,
-            "current_price_sol": entry_price_sol,
+            "entry_price_sol": entry_price_sol, "current_price_sol": entry_price_sol,
             "entry_mcap_usd": mcap_usd, "current_mcap_usd": mcap_usd,
             "entry_liquidity_usd": liq_usd, "current_liquidity_usd": liq_usd,
-            "size_sol": size_sol, "orig_size_sol": size_sol,
-            "token_raw": token_raw,
+            "size_sol": size_sol, "orig_size_sol": size_sol, "token_raw": token_raw,
             "stop_loss_sol": entry_price_sol * (1 - STOP_LOSS_PCT / 100),
             "take_profit_sol": entry_price_sol * (1 + TAKE_PROFIT_PCT / 100),
             "highest_price_sol": entry_price_sol,
-            "opened_at": datetime.now().isoformat(),
-            "opened_ts": now,
-            "tx_buy": sig, "score": score.total,
-            "features": features,
-            "partial1_done": False, "partial2_done": False,
-            "realized_pnl_sol": 0.0,
-            "adopted": False, "selling": False,
-            "last_sell_attempt": 0,
-            "pnl_pct": 0.0,
+            "opened_at": datetime.now().isoformat(), "opened_ts": now,
+            "tx_buy": sig, "score": score.total, "features": features,
+            "partial1_done": False, "partial2_done": False, "partial3_done": False,
+            "realized_pnl_sol": 0.0, "adopted": False, "selling": False,
+            "last_sell_attempt": 0, "pnl_pct": 0.0,
         }
         self.live_positions[mint] = pos
         self.live_buy_count += 1
         self.live_balance_sol = max(0.0, self.live_balance_sol - size_sol)
-        self.log(f"LIVE BUY {sym} {mint[:6]} {size_sol:.4f} SOL "
-                 f"mcap=${int(mcap_usd)} score={score.total:.0f} "
-                 f"tx=https://solscan.io/tx/{sig}")
+        self.log(f"LIVE BUY {sym} {mint[:6]} {size_sol:.4f} SOL mcap=${int(mcap_usd)} score={score.total:.0f} tx=https://solscan.io/tx/{sig}")
 
     async def _live_sell(self, mint, reason, fraction=None):
         pos = self.live_positions.get(mint)
         if not pos or pos.get("selling"): return
-        pos["selling"] = True
-        pos["last_sell_attempt"] = time.time()
+        pos["selling"] = True; pos["last_sell_attempt"] = time.time()
         try:
             try:
                 token_raw = await self.rpc.get_token_balance_raw(self.wallet_address, mint)
             except Exception as e:
                 self.log(f"LIVE SELL balance err {mint[:6]}: {e}"); return
             if token_raw <= 0:
-                self.log(f"LIVE SELL {mint[:6]} no tokens left; closing record")
-                self.live_positions.pop(mint, None)
-                return
+                self.live_positions.pop(mint, None); return
 
             sell_raw = token_raw if fraction is None else max(1, int(token_raw * fraction))
             if sell_raw >= token_raw: sell_raw = token_raw
 
-            sig = None; quote = None
             try:
                 sig, quote = await self._swap_with_lock(mint, SOL_MINT, sell_raw)
             except Exception:
@@ -979,7 +1011,6 @@ class Bot:
             sold_frac_actual = sell_raw / max(token_raw, 1)
             basis_sold = pos["size_sol"] * sold_frac_actual
             pnl = out_sol - basis_sold
-
             pos["realized_pnl_sol"] = pos.get("realized_pnl_sol", 0.0) + pnl
             pos["size_sol"] = max(0.0, pos["size_sol"] - basis_sold)
 
@@ -992,24 +1023,19 @@ class Bot:
                 "pnl_sol": pnl, "reason": reason,
                 "partial": fraction is not None,
                 "tx_buy": pos.get("tx_buy"), "tx_sell": sig,
-                "opened_at": pos["opened_at"],
-                "closed_at": datetime.now().isoformat(),
+                "opened_at": pos["opened_at"], "closed_at": datetime.now().isoformat(),
             }
             self.live_closed.append(trade)
 
-            if pnl < 0:
-                self.consecutive_losses += 1
-            else:
-                self.consecutive_losses = 0
-            if self.consecutive_losses >= 3:
-                self.scan_cooldown_until = time.time() + 600
-                self.log("Circuit breaker: 3 consecutive losses — pausing new buys 10m")
+            if pnl < 0: self.consecutive_losses += 1
+            else: self.consecutive_losses = 0
+            if self.consecutive_losses >= 5:
+                self.scan_cooldown_until = time.time() + 180
+                self.log("Circuit breaker: 5 consecutive losses — pausing new buys 3m")
                 self.consecutive_losses = 0
 
-            if LEARNING_ENABLED:
-                self._update_learning(pos, pnl)
+            if LEARNING_ENABLED: self._update_learning(pos, pnl)
 
-            new_raw = 0
             try:
                 new_raw = await self.rpc.get_token_balance_raw(self.wallet_address, mint)
             except Exception:
@@ -1020,20 +1046,16 @@ class Bot:
             else:
                 pos["token_raw"] = new_raw
 
-            self.log(f"LIVE SELL {pos['symbol']} {mint[:6]} "
-                     f"pnl={pnl:+.4f} SOL ({reason}) "
-                     f"tx=https://solscan.io/tx/{sig}")
+            self.log(f"LIVE SELL {pos['symbol']} {mint[:6]} pnl={pnl:+.4f} SOL ({reason}) tx=https://solscan.io/tx/{sig}")
         finally:
             p = self.live_positions.get(mint)
-            if p:
-                p["selling"] = False
+            if p: p["selling"] = False
 
     def _update_learning(self, pos, pnl_sol):
         if not LEARNING_ENABLED: return
         basis = max(pos.get("orig_size_sol", pos.get("size_sol", 0.01)), 0.0001)
         pnl_pct = pnl_sol / basis * 100
-        feats = pos.get("features") or {}
-        for comp, bucket in feats.items():
+        for comp, bucket in (pos.get("features") or {}).items():
             key = f"{comp}:{bucket}"
             vals = self.feature_stats.get(key, [0, 0, 0.0])
             if len(vals) < 3: vals = [vals[0], vals[1], 0.0]
@@ -1044,9 +1066,8 @@ class Bot:
 
         for comp in self.learned_weights:
             wins = losses = 0; total_pnl = 0.0
-            prefix = comp + ":"
             for k, vals in self.feature_stats.items():
-                if k.startswith(prefix):
+                if k.startswith(comp + ":"):
                     if len(vals) < 3: vals = [vals[0], vals[1], 0.0]
                     wins += vals[0]; losses += vals[1]; total_pnl += vals[2]
             total = wins + losses
@@ -1065,9 +1086,7 @@ class Bot:
         sol_usd = self.sol_price_usd
         if LIVE:
             balance_sol = self.live_balance_sol
-            initial_bal = (self.session_start_balance_sol
-                           if self.session_start_balance_sol > 0
-                           else max(balance_sol, 0.0001))
+            initial_bal = self.session_start_balance_sol if self.session_start_balance_sol > 0 else max(balance_sol, 0.0001)
             pos_list = []; pos_value_total = 0.0
             for p in self.live_positions.values():
                 cur = p.get("current_price_sol", p["entry_price_sol"])
@@ -1076,8 +1095,7 @@ class Bot:
                 pos_value_total += est_val_sol
                 pos_list.append({
                     "mint": p["mint"], "symbol": p.get("symbol", ""),
-                    "entry_price": p["entry_price_sol"],
-                    "size_sol": p["size_sol"],
+                    "entry_price": p["entry_price_sol"], "size_sol": p["size_sol"],
                     "size_usd": p["size_sol"] * sol_usd,
                     "mcap_usd": p.get("current_mcap_usd") or p.get("entry_mcap_usd", 0),
                     "pnl_pct": p.get("pnl_pct", 0.0),
@@ -1087,8 +1105,7 @@ class Bot:
             equity_sol = balance_sol + pos_value_total
             pnl_sol = equity_sol - initial_bal
             pnl_pct = (pnl_sol / initial_bal * 100) if initial_bal > 0 else 0.0
-            closed = self.live_closed
-            total = len(closed)
+            closed = self.live_closed; total = len(closed)
             wins = sum(1 for t in closed if t["pnl_sol"] > 0)
             win_rate = (wins / total * 100) if total else 0.0
             recent = [{**t, "size_usd": t["size_sol"] * sol_usd,
@@ -1096,21 +1113,19 @@ class Bot:
             return {
                 "running": self.running, "paused": self.paused,
                 "emergency": self.emergency, "mode": "LIVE",
-                "wallet": self.wallet_address,
-                "sol_price_usd": sol_usd,
+                "wallet": self.wallet_address, "sol_price_usd": sol_usd,
                 "balance_sol": balance_sol, "balance_usd": balance_sol * sol_usd,
                 "initial_balance": initial_bal, "initial_balance_usd": initial_bal * sol_usd,
                 "pnl_sol": pnl_sol, "pnl_usd": pnl_sol * sol_usd, "pnl_pct": pnl_pct,
                 "num_positions": len(pos_list), "open_positions": pos_list,
                 "closed_trades": total, "win_rate": win_rate,
                 "recent_trades": recent,
-                "tracking_tokens": self.last_candidate_count,
+                "tracking_tokens": len(self.tracked_mints),
                 "buy_count": self.live_buy_count,
                 "logs": self.logs[-50:],
             }
 
-        es = self.executor.get_state()
-        closed = self.executor.closed_trades
+        es = self.executor.get_state(); closed = self.executor.closed_trades
         wins = sum(1 for t in closed if t["pnl_sol"] > 0); total = len(closed)
         wr = (wins / total * 100) if total else 0.0
         pnl_sol = es["pnl_sol"]
